@@ -22,8 +22,11 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { randomBytes, randomUUID } from "node:crypto"
+import { randomBytes } from "node:crypto"
+import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { DEFAULT_VERSIONS, CODEX_SESSION_ID, OPENCODE_SESSION_ID, builtinProfiles } from "./profiles.mjs"
+import { createClientShapeReader, applyCapturedClientShapes } from "./client-shapes.mjs"
 import {
   adoptLegacy,
   configPath,
@@ -73,28 +76,6 @@ const DEFAULT_PORT = 3456
 // Client versions the UA strings name. Built-ins are the floor; codex refreshes
 // itself from npm in the background (see fetchLatestVersions); "versions" in the
 // config pins any key by hand — a pin always beats a fetched value.
-const DEFAULT_VERSIONS = {
-  codex: "0.178.0",
-  claudeCode: "2.1.322",
-  geminiCli: "0.30.0",
-  dsh: "0.3.0-rc.2",
-  pi: "1.7.0",
-  opencode: "2.4.2",
-  zcode: "3.16.3",
-  aiSdk: "3.0.81",
-  antigravity: "2.26.0",
-  qwenCode: "0.12.0",
-  kimiCode: "2.4.1",
-  ohMyPi: "1.0.0",
-  cline: "3.0.37",
-  cursor: "3.2.0",
-  copilot: "1.0.105",
-  droid: "0.50.0",
-  goose: "1.0.0",
-  crush: "0.1.0",
-  mistralVibe: "1.0.0",
-  zed: "1.0.0",
-}
 
 const NPM_PACKAGES = {
   codex: "@openai/codex",
@@ -104,211 +85,14 @@ const VERSION_NPM_LABELS = {
 }
 const REGISTRIES = ["https://registry.npmjs.org", "https://registry.npmmirror.com"]
 
-// codex and pi build their UA's OS segment from the machine they run on, so
-// the switcher does the same instead of naming one fixed machine. codex is
-// Rust and names arches the Rust way (x64 → x86_64).
-// opencode v2 identifies as `opencode/<channel>/<version>/<client>` alongside its
-// session headers; persist the session id across host reloads so cache
-// notification does not trigger another header rewrite.
-function newOpencodeSessionId() {
-  try {
-    return `ses_${randomBytes(32).toString("hex")}`
-  } catch {
-    let s = ""
-    while (s.length < 64) s += Math.floor(Math.random() * 16).toString(16)
-    return `ses_${s}`
-  }
-}
-const OPENCODE_SESSION_ID = newOpencodeSessionId()
-
-// Official codex_cli_rs generates an ephemeral window UUID on start and sends
-// companion fingerprint headers (x-codex-window-id, session-id). Strict upstream
-// gateways (such as Sub2API with codex_cli_only enabled) check this fingerprint gate.
-function newCodexSessionId() {
-  try {
-    return randomUUID()
-  } catch {
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0
-      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16)
-    })
-  }
-}
-const CODEX_SESSION_ID = newCodexSessionId()
-
-// Antigravity Hub build changelists, as published with each release. A version
-// missing here omits cl= entirely — claiming another build's CL would be a lie
-// the real manifests never tell.
-const ANTIGRAVITY_CL = {
-  "2.23.0": "998057262",
-  "2.23.1": "998881661",
-  "2.24.0": "1000335682",
-}
-// The Hub names its runtime platform the Go way (runtime.GOOS/GOARCH).
-const ANTI_OS = { win32: "windows", darwin: "darwin", linux: "linux" }[os.platform()] ?? os.platform()
-const ANTI_ARCH = { x64: "amd64", arm64: "arm64", ia32: "386" }[os.arch()] ?? os.arch()
-const ANTIGRAVITY_PLATFORM = `os_type=${ANTI_OS}; arch=${ANTI_ARCH}`
-
-const OS_TYPE = { Windows_NT: "Windows", Darwin: "macOS", Linux: "Linux" }[os.type()] ?? os.type()
-const RUST_ARCH = { x64: "x86_64", arm64: "aarch64", ia32: "x86" }[process.arch] ?? process.arch
-const CODEX_OS_SEG = `${OS_TYPE} ${os.release()}; ${RUST_ARCH}`
-const TERMINAL =
-  process.env.TERM_PROGRAM ||
-  (process.env.WT_SESSION ? "WindowsTerminal" : os.platform() === "win32" ? "WindowsTerminal" : "xterm-256color")
-const GEMINI_PLATFORM = `${os.platform()}; ${os.arch()}`
-
-// Header sets matching the real clients. Built per call from the effective
-// versions, so a background version refresh changes the UA without a reload.
-function builtinProfiles(V, sessionIds = {}) {
-  const profiles = {
-    codex: {
-      label: "Codex CLI",
-      ua: `codex_cli_rs/${V.codex} (${CODEX_OS_SEG}) ${TERMINAL}`,
-      headers: {
-        any: {
-          originator: "codex_cli_rs",
-          version: V.codex,
-          "x-codex-window-id": sessionIds.codex ?? CODEX_SESSION_ID,
-          "session-id": sessionIds.codex ?? CODEX_SESSION_ID,
-        },
-        openai: { "OpenAI-Beta": "responses=experimental" },
-      },
-    },
-    pi: {
-      label: "pi",
-      forms: {
-        openai: {
-          ua: `pi/${V.pi} (${os.platform()}; node/v22.14.0; ${os.arch()})`,
-          headers: {
-            any: { originator: "pi" },
-            openai: { "OpenAI-Beta": "responses=experimental" },
-          },
-        },
-        default: {
-          ua: `pi/${V.pi} (${os.platform()}; node/v22.14.0; ${os.arch()})`,
-          headers: { any: { originator: "pi" } },
-        },
-      },
-    },
-    opencode: {
-      label: "opencode",
-      ua: `opencode/latest/${V.opencode}/cli`,
-      headers: {
-        // The real client only injects X-Title/HTTP-Referer/X-Source on a
-        // handful of official providers; on custom baseURLs the v2 UA and
-        // session headers ride along. We send all of them so relays can recognize us.
-        any: (() => {
-          const sid = sessionIds.opencode ?? OPENCODE_SESSION_ID
-          return {
-            "HTTP-Referer": "https://opencode.ai/",
-            "X-Title": "opencode",
-            "X-Source": "opencode",
-            "x-opencode-session-id": sid,
-            "x-opencode-session": sid,
-            "x-opencode-client": "cli",
-            "X-Session-Id": sid,
-            "x-session-affinity": sid,
-          }
-        })(),
-      },
-    },
-    antigravity: {
-      label: "Antigravity Hub",
-      ua: (() => {
-        const cl = ANTIGRAVITY_CL[V.antigravity]
-        return `antigravity/hub/${V.antigravity} (aidev_client; ${ANTIGRAVITY_PLATFORM}${cl ? `; cl=${cl}` : ""})`
-      })(),
-      // The Hub sends no companion headers — its User-Agent alone is the identity.
-    },
-    zcode: {
-      label: "ZCode 客户端",
-      ua: `ZCode/${V.zcode} ai-sdk/anthropic/${V.aiSdk}`,
-      headers: {
-        anthropic: {
-          "HTTP-Referer": "https://zcode.z.ai",
-          "X-ZCode-App-Version": V.zcode,
-          "X-Title": "Z Code@cli",
-          "X-Release-Channel": "production",
-          "X-ZCode-Agent": "glm",
-          "X-Platform": `${os.platform()}-${os.arch()}`,
-          "X-Os-Category": ANTI_OS,
-        },
-      },
-    },
-    "claude-code": {
-      label: "Claude Code",
-      ua: `claude-cli/${V.claudeCode} (external, cli)`,
-      headers: {
-        any: {
-          "x-app": "cli",
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
-        anthropic: {
-          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20",
-        },
-      },
-    },
-    "gemini-cli": {
-      label: "Gemini CLI",
-      ua: `GeminiCLI/${V.geminiCli} (${GEMINI_PLATFORM})`,
-    },
-    "deepseek-harness": {
-      label: "DeepSeek Harness",
-      ua: `deepseek-harness/${V.dsh} (+https://github.com/deepseek-ai/deepseek-harness)`,
-    },
-    "qwen-code": {
-      label: "Qwen Code",
-      ua: `QwenCode/${V.qwenCode}`,
-    },
-    "kimi-code": {
-      label: "Kimi Code",
-      ua: `kimi-code-cli/${V.kimiCode}`,
-    },
-    "oh-my-pi": {
-      label: "Oh My Pi (omp)",
-      ua: `oh-my-pi/${V.ohMyPi}`,
-    },
-    cline: {
-      label: "Cline",
-      ua: `cline ai-sdk/openai-compatible/${V.cline}`,
-    },
-    cursor: {
-      label: "Cursor",
-      ua: `Cursor/${V.cursor}`,
-    },
-    copilot: {
-      label: "GitHub Copilot CLI",
-      ua: `copilot/${V.copilot}`,
-    },
-    droid: {
-      label: "Droid (Factory)",
-      ua: `factory-cli/${V.droid}`,
-    },
-    goose: {
-      label: "Goose",
-      ua: `goose/${V.goose}`,
-    },
-    crush: {
-      label: "Crush",
-      ua: `crush/${V.crush}`,
-    },
-    "mistral-vibe": {
-      label: "Mistral Vibe",
-      ua: `Mistral-Vibe/${V.mistralVibe}`,
-    },
-    zed: {
-      label: "Zed",
-      ua: `Zed/${V.zed}`,
-    },
-  }
-  return profiles
-}
 
 const DEFAULTS = {
   profile: "off",
   excludeProviders: ["zcode"],
   providerOverrides: {},
   overwriteUserHeaders: false,
+  // Refuse to apply ua-only profiles; only full (UA + companion headers) ones.
+  strictIdentity: false,
   port: DEFAULT_PORT,
   log: "change",
   profiles: {},
@@ -377,6 +161,7 @@ function normalize(raw) {
   c.excludeProviders = Array.isArray(c.excludeProviders) ? c.excludeProviders.map(String) : [...DEFAULTS.excludeProviders]
   c.providerOverrides = c.providerOverrides && typeof c.providerOverrides === "object" && !Array.isArray(c.providerOverrides) ? c.providerOverrides : {}
   c.overwriteUserHeaders = c.overwriteUserHeaders === true
+  c.strictIdentity = c.strictIdentity === true
   const rawProfiles = raw && typeof raw === "object" && raw.profiles && typeof raw.profiles === "object" && !Array.isArray(raw.profiles) ? raw.profiles : null
   c.profiles = sanitizeProfilesFromConfig(c.profiles)
   c.port = Number.isInteger(c.port) && c.port >= 0 && c.port <= 65535 ? c.port : DEFAULT_PORT
@@ -485,12 +270,36 @@ function saveFetchedVersions(versions) {
   return data
 }
 
-// precedence: a hand pin in the config > the local Antigravity install (only for
-// the antigravity key) > the last value fetched from npm > built-in
+let detectedCliCache = { at: 0, values: {} }
+
+// The installed CLI's own --version is the best version source we have; ask
+// each command at most every 30 s. Failures simply leave the default in place.
+function detectInstalledClientVersions() {
+  if (Date.now() - detectedCliCache.at < 30000) return detectedCliCache.values
+  const values = {}
+  const probes = [
+    ["claudeCode", "claude", ["--version"]],
+    ["codex", "codex", ["--version"]],
+    ["vscode", "code", ["--version"]],
+    ["orca", "orca", ["--version"]],
+  ]
+  for (const [key, cmd, args] of probes) {
+    try {
+      const text = execFileSync(cmd, args, { encoding: "utf8", timeout: 1500, windowsHide: true }).trim()
+      const m = /(\d+\.\d+\.\d+)/.exec(text)
+      if (m && VERSION_RE.test(m[1])) values[key] = m[1]
+    } catch {}
+  }
+  detectedCliCache = { at: Date.now(), values }
+  return values
+}
+
+// precedence: a hand pin in the config > the installed CLI / local Antigravity
+// install > the last value fetched from npm > built-in
 function versionsOf(cfg) {
   const out = { ...DEFAULT_VERSIONS }
   const fetched = loadFetchedVersions().versions
-  const detected = { antigravity: detectAntigravityVersion() }
+  const detected = { ...detectInstalledClientVersions(), antigravity: detectAntigravityVersion() }
   for (const k of Object.keys(DEFAULT_VERSIONS)) {
     if (typeof cfg?.versions?.[k] === "string" && VERSION_RE.test(cfg.versions[k])) out[k] = cfg.versions[k]
     else if (typeof detected[k] === "string") out[k] = detected[k]
@@ -619,9 +428,10 @@ function versionState(cfg) {
   const inUse = versionsOf(cfg)
   const fetched = loadFetchedVersions()
   const pins = cfg.versions ?? {}
-  const detected = { antigravity: detectAntigravityVersion() }
+  const detected = { ...detectInstalledClientVersions(), antigravity: detectAntigravityVersion() }
   const values = {}
   for (const k of Object.keys(DEFAULT_VERSIONS)) {
+    if (!inUse[k] && !pins[k] && !fetched.versions[k] && !detected[k]) continue
     let source = "builtin"
     if (typeof pins[k] === "string" && pins[k]) source = "pinned"
     else if (typeof detected[k] === "string" && detected[k]) source = "detected"
@@ -643,6 +453,8 @@ function versionState(cfg) {
 
 // ---- profile resolution ---------------------------------------------------------
 
+const readClientShapes = createClientShapeReader()
+
 function effectiveProfiles(cfg) {
   const out = Object.assign(Object.create(null), builtinProfiles(versionsOf(cfg), cfg.sessionIds))
   for (const [id, p] of Object.entries(cfg.profiles ?? {})) {
@@ -650,7 +462,7 @@ function effectiveProfiles(cfg) {
     const ok = typeof p.ua === "string" || (p.forms && typeof p.forms === "object")
     if (ok) out[id] = p
   }
-  return out
+  return applyCapturedClientShapes(out, readClientShapes(path.join(path.dirname(PROVIDERS_PATH), "client-shapes.json")))
 }
 
 function wantedProfile(cfg, providerID) {
@@ -689,6 +501,14 @@ function resolveForm(p, protocol) {
   }
   if (typeof p.ua !== "string") return null
   return { ua: p.ua, headers: formHeaders(p.headers, protocol) }
+}
+
+function profileHasCompanionHeaders(p) {
+  if (!p || typeof p !== "object") return false
+  if (p.forms && typeof p.forms === "object") {
+    return Object.values(p.forms).some((f) => f && f.headers && ["any", "anthropic", "openai"].some((g) => f.headers[g] && Object.keys(f.headers[g]).length > 0))
+  }
+  return Boolean(p.headers && ["any", "anthropic", "openai"].some((g) => p.headers[g] && Object.keys(p.headers[g]).length > 0))
 }
 
 function protocolOf(msg) {
@@ -752,8 +572,12 @@ function providersApply(cfg, opts = {}) {
     for (const p of json.providers) {
       if (!p || typeof p !== "object" || typeof p.id !== "string") continue
       const beforeRecord = JSON.stringify({ h: p.headers ?? null, r: p.responses ?? null, c: p.chat ?? null })
-      const name =
+      let name =
         cfg.excludeProviders.includes(p.id) ? "off" : wantedProfile(cfg, p.id)
+      if (name && name !== "off" && cfg.strictIdentity === true && !profileHasCompanionHeaders(profiles[name])) {
+        note(`strictIdentity: skipped ua-only profile "${name}" for ${p.id}`, "warn")
+        name = "off"
+      }
       const headers = {}
       if (name && name !== "off") {
         const form = resolveForm(profiles[name], wireOf(p))
@@ -943,6 +767,10 @@ async function chatHeaders(msg, out) {
     const protocol = protocolOf(msg)
     const form = resolveForm(profile, protocol)
     if (!form || !form.ua) return
+    if (cfg.strictIdentity === true && !profileHasCompanionHeaders(profile)) {
+      note(`strictIdentity: skipped ua-only profile "${wanted}" for ${providerID}`, "warn")
+      return
+    }
     putHeader(out.headers, "User-Agent", form.ua)
     for (const [k, v] of Object.entries(form.headers || {})) putHeader(out.headers, k, String(v))
     if (cfg.log !== "off") {
@@ -1121,12 +949,13 @@ function providersForUi() {
   if (st && st.mtimeMs === providersUiCache.mtime && providersUiCache.list) {
     return { list: providersUiCache.list, error: providersUiCache.error }
   }
-  const out = [{ id: "zcode", name: "ZCode（插件 provider）", off: false, wire: "anthropic" }]
+  const out = []
   let error = null
   try {
     const j = JSON.parse(fs.readFileSync(PROVIDERS_PATH, "utf8"))
     for (const p of j.providers ?? []) {
-      if (p && typeof p === "object" && typeof p.id === "string" && !out.some((q) => q.id === p.id))
+      if (!p || typeof p !== "object" || typeof p.id !== "string" || p.hidden === true) continue
+      if (!out.some((q) => q.id === p.id))
         out.push({ id: p.id, name: String(p.name ?? p.id), off: p.off === true, wire: wireOf(p) })
     }
   } catch (e) {
@@ -1146,16 +975,22 @@ function state() {
     const anthro = resolveForm(p, "anthropic")
     const oai = resolveForm(p, "openai")
     const def = resolveForm(p, "other")
+    const headers = {
+      any: (p.headers && p.headers.any) || (p.forms && p.forms.default && p.forms.default.headers && p.forms.default.headers.any) || {},
+      anthropic: anthro?.headers || {},
+      openai: oai?.headers || {},
+    }
+    const headerCount =
+      Object.keys(headers.any).length + Object.keys(headers.anthropic).length + Object.keys(headers.openai).length
     resolvedProfiles[id] = {
       ua: p.forms
         ? [anthro?.ua && `${anthro.ua} (Anthropic)`, oai?.ua && `${oai.ua} (OpenAI)`].filter(Boolean).join(" | ") || def?.ua || ""
         : anthro?.ua || oai?.ua || def?.ua || "",
       isDual: Boolean(p.forms),
-      headers: {
-        any: (p.headers && p.headers.any) || (p.forms && p.forms.default && p.forms.default.headers && p.forms.default.headers.any) || {},
-        anthropic: anthro?.headers || {},
-        openai: oai?.headers || {},
-      },
+      headers,
+      // full = UA + at least one confirmed companion header; ua-only = UA only.
+      strength: headerCount > 0 ? "full" : "ua-only",
+      headerCount,
     }
   }
   const prov = providersForUi()
@@ -1167,6 +1002,7 @@ function state() {
     providerOverrides: cfg.providerOverrides,
     streamBridges: cfg.streamBridges,
     overwriteUserHeaders: cfg.overwriteUserHeaders === true,
+    strictIdentity: cfg.strictIdentity === true,
     skippedUserHeaders: { ...skippedUserHeaders },
     autoVersions: cfg.autoVersions !== false,
     port: server && typeof server === "object" ? server.port : cfg.port,
@@ -1471,6 +1307,21 @@ async function handleBridge(req, url, providerId, restPath) {
 
 async function handle(req) {
   const url = new URL(req.url)
+  // Icon files are public, same-machine assets: serve them before the
+  // same-origin gate (a WebView's cross-origin subresource fetch carries
+  // sec-fetch-site: cross-site and would otherwise get a 403).
+  if (url.pathname.startsWith("/icons/") && req.method === "GET") {
+    const m = /^\/icons\/([a-z0-9-]+)\.(svg|png)$/.exec(url.pathname)
+    if (!m) return new Response("not found", { status: 404 })
+    try {
+      const buf = fs.readFileSync(path.join(PLUGIN_DIR, "icons", m[1] + "." + m[2]))
+      return new Response(buf, {
+        headers: { "content-type": m[2] === "svg" ? "image/svg+xml" : "image/png", "cache-control": "public, max-age=86400" },
+      })
+    } catch {
+      return new Response("not found", { status: 404 })
+    }
+  }
   const port = actualServerPort(url)
   const hostOk = isLoopbackHostHeader(req.headers.get("host"), port)
   const origin = req.headers.get("origin")
@@ -1545,6 +1396,7 @@ async function handleUI(req, url, embedded) {
     return new Response(page(), {
       headers: {
         "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
         ...(embedded ? { "referrer-policy": "no-referrer" } : { "X-Frame-Options": "DENY" }),
         "Content-Security-Policy":
           "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'" +
@@ -1583,6 +1435,10 @@ async function handleUI(req, url, embedded) {
         if (typeof body.overwriteUserHeaders !== "boolean") throw new Error("overwriteUserHeaders 必须是布尔值")
         patch.overwriteUserHeaders = body.overwriteUserHeaders
       }
+      if ("strictIdentity" in body) {
+        if (typeof body.strictIdentity !== "boolean") throw new Error("strictIdentity 必须是布尔值")
+        patch.strictIdentity = body.strictIdentity
+      }
       if ("versions" in body) patch.versions = cleanPins(body.versions)
       if ("autoVersions" in body) {
         if (typeof body.autoVersions !== "boolean") throw new Error("autoVersions 必须是布尔值")
@@ -1603,13 +1459,17 @@ async function handleUI(req, url, embedded) {
     const bad = requireJsonPost(req)
     if (bad) return bad
     const name = m[1]
-    const ok = name === "off" || Object.hasOwn(effectiveProfiles(loadCfg()), name)
+    const cfg = loadCfg()
+    const profiles = effectiveProfiles(cfg)
+    const ok = name === "off" || Object.hasOwn(profiles, name)
     if (!ok) return json({ ok: false, error: `unknown profile: ${name}` }, 400)
-    const cfg = saveCfg({ profile: name })
+    if (name !== "off" && cfg.strictIdentity === true && !profileHasCompanionHeaders(profiles[name]))
+      return json({ ok: false, error: `strictIdentity: profile "${name}" has no companion headers` }, 409)
+    const next = saveCfg({ profile: name })
     try {
-      providersApply(cfg)
+      providersApply(next)
     } catch {}
-    return json({ ok: true, profile: cfg.profile })
+    return json({ ok: true, profile: next.profile })
   }
   if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 })
   return json({ error: "not found" }, 404)

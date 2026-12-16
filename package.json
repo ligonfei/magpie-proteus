@@ -1,6 +1,6 @@
 {
   "name": "magpie-harness-chameleon",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Private Magpie plugin: switch the upstream client identity across Codex, Claude Code, Gemini CLI, DeepSeek Harness, opencode, pi, ZCode, Qwen Code, Kimi Code, Cursor and custom harness profiles",
   "keywords": [
     "magpie",
@@ -25,6 +25,9 @@
   "files": [
     "index.mjs",
     "paths.mjs",
+    "profiles.mjs",
+    "client-shapes.mjs",
+    "icons",
     "ui.html",
     "page.html",
     "page.js",

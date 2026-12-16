@@ -2,12 +2,16 @@
 
 Proteus 是一个给 [Magpie](https://github.com/yetone/magpie) 用的插件，用来切换 Magpie 发往上游时的客户端身份。它改的是 `User-Agent` 和配套的请求头，不改请求正文，也不碰 Agent 发给 Magpie 的请求。
 
-这不是 Magpie 官方插件。当前版本 `0.2.4` 在 Windows、Magpie 0.1.6632 上测试过。
+这不是 Magpie 官方插件。当前版本 `0.3.0` 在 Windows、Magpie 0.1.6632 上测试过。
 
 ## 它能做什么
 
 - 一键切换全局客户端身份，也可以只为某一个 Provider 单独指定。
-- 内置 19 个客户端档案，另外保留 `off` 用来关闭改写、恢复原值。
+- 内置 53 个客户端档案，另外保留 `off` 用来关闭改写、恢复原值。
+- 每个档案标明强度：带配套请求头的（`full`）还是只改 User-Agent 的（`ua-only`）；页面卡片和选择弹层都会显示 `仅 UA` 提示。
+- “仅完整请求头”开关（`strictIdentity`）：开启后，只有带配套请求头的身份可以生效，其余会被跳过并在界面禁选。
+- 自动读取 Magpie 记录的真实客户端请求头（`client-shapes.json`），以及本机已安装客户端的版本号（`claude` / `codex` / `code` / `orca` / Antigravity）。
+- 身份选择弹层支持分组折叠和“最近使用”。
 - 支持自定义档案：User-Agent 加上 `any`、`anthropic`、`openai` 三组请求头。
 - 通过 Magpie 的 `chat.headers` 接口，为插件提供的 Provider 单独改写请求头。
 - 自带一个本地桥接，专门处理只接受 `stream: true` 的中转。
@@ -46,7 +50,7 @@ magpie plugin add ./magpie-proteus
 
 ## 内置档案
 
-带配套请求头的档案：
+带配套请求头的档案（5 个，页面按实际的 `headers` 判定 `strength: full`）：
 
 | ID | 用途 |
 |---|---|
@@ -55,11 +59,10 @@ magpie plugin add ./magpie-proteus
 | `pi` | pi 的 UA 和 `originator` |
 | `opencode` | OpenCode v2 的 UA、来源头和会话头 |
 | `zcode` | ZCode 的 UA 和 Anthropic 请求头 |
-| `antigravity` | Antigravity Hub 的 UA，本机装了 Antigravity 时会读取它的版本 |
 
-只改 User-Agent 的档案：
+只改 User-Agent 的档案（`strength: ua-only`）：
 
-`gemini-cli`、`deepseek-harness`、`qwen-code`、`kimi-code`、`oh-my-pi`、`cline`、`cursor`、`copilot`、`droid`、`goose`、`crush`、`mistral-vibe`、`zed`。
+`antigravity`、`gemini-cli`、`deepseek-harness`、`qwen-code`、`kimi-code`、`oh-my-pi`、`cline`、`cursor`、`copilot`、`droid`、`goose`、`crush`、`mistral-vibe`、`zed`、`workbuddy`、`workbuddy-ai`、`codebuddy`、`kimi-code-desktop`、`kettu`、`hindsight`、`alma`、`atomcode`、`cindy`、`commandcode`、`copilot-app`、`hanako`、`hermes`、`lody`、`minimax-code`、`morph`、`muse`、`nanobot`、`ocr`、`orca`、`paimon`、`pi-desktop`、`popagent`、`reasonix`、`shelley`、`stepcode`、`tinycast`、`wox`、`grok`、`vscode`、`lobehub`、`flowdown`、`bob`、`dimcode`。
 
 不同线路对客户端版本的要求可能不一样。页面里的“客户端版本”表格可以手动固定版本，也可以点“从 npm 刷新”更新 Codex 的版本。其余档案的版本号只是默认值，不一定是最新官方版本。
 
@@ -159,6 +162,7 @@ Invoke-RestMethod 'http://127.0.0.1:3456/state' | ConvertTo-Json -Depth 6
 | `excludeProviders` | 永远不改写的 Provider，默认 `["zcode"]` |
 | `providerOverrides` | 单个 Provider 的档案，例如 `{"my-relay":"codex"}` |
 | `overwriteUserHeaders` | 设为 `true` 时，全局档案也会覆盖用户已有的同名请求头 |
+| `strictIdentity` | 设为 `true` 时跳过所有 `ua-only` 档案（只允许有配套请求头的档案），默认 `false` |
 | `versions` | 固定客户端版本，例如 `{"codex":"0.178.0"}` |
 | `profiles` | 自定义档案 |
 | `streamBridges` | 流式桥接配置，见上文 |
@@ -178,7 +182,7 @@ Invoke-RestMethod 'http://127.0.0.1:3456/state' | ConvertTo-Json -Depth 6
 bun test harness-chameleon.test.mjs
 ```
 
-当前版本有 8 个测试用例、94 个断言，覆盖档案切换、请求头保留和还原、自定义档案、内置流式桥接、端口选项、安全校验和页面加载。全部通过。测试中模拟的是上游行为，不代表每个中转的实际风控规则。
+当前版本有 12 个测试用例、149 个断言，覆盖档案切换、请求头保留和还原、自定义档案、内置流式桥接、端口选项、安全校验、页面加载、未知版本号省略、严格模式、图标静态资源和页面脚本语法。全部通过。测试中模拟的是上游行为，不代表每个中转的实际风控规则。
 
 ## 已知限制
 

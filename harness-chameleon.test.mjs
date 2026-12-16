@@ -4,6 +4,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import vm from "node:vm"
 import plugin, { _internal } from "./index.mjs"
 import * as paths from "./paths.mjs"
 import { resetMagpieDir } from "./paths.mjs"
@@ -27,13 +28,14 @@ function freePort() {
   })
 }
 
-function makeEnv({ cfg = {}, providers = [], settings = null, pluginsJson = null } = {}) {
+function makeEnv({ cfg = {}, providers = [], settings = null, pluginsJson = null, clientShapes = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-chameleon-pkg-"))
   tempDirs.push(dir)
   const cfgPath = path.join(dir, "harness-chameleon.json")
   const provPath = path.join(dir, "providers.json")
   fs.writeFileSync(cfgPath, JSON.stringify({ profile: "off", port: 0, autoVersions: false, ...cfg }))
   fs.writeFileSync(provPath, JSON.stringify({ providers }))
+  if (clientShapes) fs.writeFileSync(path.join(dir, "client-shapes.json"), JSON.stringify(clientShapes))
   if (settings) fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings))
   if (pluginsJson) fs.writeFileSync(path.join(dir, "plugins.json"), JSON.stringify(pluginsJson))
   process.env.HARNESS_CHAMELEON_CONFIG = cfgPath
@@ -238,6 +240,13 @@ test("enforces POST + JSON, strict port origin check, and embedded frame-ancesto
 
 test("accepts Claude Code and the expanded harness library (built-in + custom)", async () => {
   const { dir, provPath } = makeEnv({
+    clientShapes: {
+      "claude-code": {
+        "Anthropic-Version": ["2023-06-01"],
+        "X-Stainless-Runtime": ["node"],
+        "User-Agent": ["claude-cli/2.1.347 (external, sdk-cli)"],
+      },
+    },
     providers: [
       { id: "p-anthropic", baseAPI: "anthropic", headers: {} },
       { id: "p-openai", baseAPI: "responses", headers: {} },
@@ -253,10 +262,12 @@ test("accepts Claude Code and the expanded harness library (built-in + custom)",
   expect((await jsonPost(`${base}/set/claude-code`)).status).toBe(200)
   let providers = JSON.parse(fs.readFileSync(provPath, "utf8")).providers
   let headers = providers.find((p) => p.id === "p-anthropic").headers
-  expect(headers["User-Agent"]).toBe("claude-cli/2.1.322 (external, cli)")
+  expect(headers["User-Agent"]).toBe("claude-cli/2.1.348 (external, cli)")
   expect(headers["x-app"]).toBe("cli")
   expect(headers["anthropic-beta"]).toContain("claude-code-20250219")
   expect(headers["anthropic-beta"]).toContain("oauth-2025-04-20")
+  expect(headers["anthropic-version"]).toBe("2023-06-01")
+  expect(headers["x-stainless-runtime"]).toBe("node")
   headers = providers.find((p) => p.id === "p-openai").headers
   expect(headers["User-Agent"]).toMatch(/^claude-cli\//)
   expect("anthropic-beta" in headers).toBe(false)
@@ -268,7 +279,7 @@ test("accepts Claude Code and the expanded harness library (built-in + custom)",
     { model: { providerID: "ext", api: { npm: "@ai-sdk/anthropic" } }, provider: { id: "ext" }, sessionID: "s1" },
     out,
   )
-  expect(out.headers["User-Agent"]).toBe("claude-cli/2.1.322 (external, cli)")
+  expect(out.headers["User-Agent"]).toBe("claude-cli/2.1.348 (external, cli)")
   expect(out.headers["x-app"]).toBe("cli")
   expect(out.headers["anthropic-beta"]).toBe("claude-code-20250219,oauth-2025-04-20")
 
@@ -305,9 +316,46 @@ test("accepts Claude Code and the expanded harness library (built-in + custom)",
     "crush",
     "mistral-vibe",
     "zed",
+    "workbuddy",
+    "workbuddy-ai",
+    "codebuddy",
+    "kimi-code-desktop",
+    "kettu",
+    "hindsight",
+    "alma",
+    "atomcode",
+    "cindy",
+    "commandcode",
+    "copilot-app",
+    "hanako",
+    "hermes",
+    "lody",
+    "minimax-code",
+    "morph",
+    "muse",
+    "nanobot",
+    "ocr",
+    "orca",
+    "paimon",
+    "pi-desktop",
+    "popagent",
+    "reasonix",
+    "shelley",
+    "stepcode",
+    "tinycast",
+    "wox",
+    "grok",
+    "vscode",
+    "lobehub",
+    "flowdown",
+    "bob",
+    "dimcode",
   ]) {
     expect(Boolean(state.resolvedProfiles[id]?.ua)).toBe(true)
   }
+  expect(state.resolvedProfiles.codex.strength).toBe("full")
+  expect(state.resolvedProfiles.antigravity.strength).toBe("ua-only")
+  expect(state.resolvedProfiles.workbuddy.strength).toBe("ua-only")
 })
 
 test("omits zcode X-Device-Mid, avoids SIGINT/SIGTERM listeners, and omits removed legacy paths", async () => {
@@ -431,9 +479,59 @@ test("finds ui.html when the package sits in a folder with a space", async () =>
   const pkgDir = path.join(root, "John Smith", "harness-chameleon")
   fs.mkdirSync(pkgDir, { recursive: true })
   const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dir, "package.json"), "utf8"))
-  for (const f of ["package.json", ...pkg.files]) fs.copyFileSync(path.join(import.meta.dir, f), path.join(pkgDir, f))
+  for (const f of ["package.json", ...pkg.files]) {
+    const source = path.join(import.meta.dir, f)
+    if (fs.statSync(source).isDirectory()) fs.cpSync(source, path.join(pkgDir, f), { recursive: true })
+    else fs.copyFileSync(source, path.join(pkgDir, f))
+  }
   const copied = await import(`${pathToFileURL(path.join(pkgDir, "index.mjs")).href}?space-test=${Date.now()}`)
   const html = copied._internal.page()
   expect(html).toContain("Proteus")
   expect(html).toBe(fs.readFileSync(path.join(import.meta.dir, "ui.html"), "utf8"))
+})
+
+test("unknown client versions are omitted instead of inventing 1.0.0", async () => {
+  const { dir } = makeEnv()
+  await plugin.server({ client: { app: { log: async () => {} } }, directory: dir }, {})
+  const base = `http://127.0.0.1:${globalThis.__uaSwitcherServer.port}`
+  const state = await (await fetch(`${base}/state`)).json()
+  expect(state.resolvedProfiles.workbuddy.ua).toBe("WorkBuddy")
+  expect(state.resolvedProfiles.codebuddy.ua).toBe("codebuddy")
+  expect(state.versions.values.workbuddy).toBeUndefined()
+  expect(state.versions.values.codebuddy).toBeUndefined()
+})
+
+test("strictIdentity rejects ua-only profiles and native application skips them", async () => {
+  const { dir, provPath } = makeEnv({
+    cfg: { strictIdentity: true },
+    providers: [{ id: "relay", baseAPI: "anthropic", headers: {} }],
+  })
+  await plugin.server({ client: { app: { log: async () => {} } }, directory: dir }, {})
+  const base = `http://127.0.0.1:${globalThis.__uaSwitcherServer.port}`
+  expect((await jsonPost(`${base}/set/workbuddy`)).status).toBe(409)
+  expect((await jsonPost(`${base}/config`, { providerOverrides: { relay: "workbuddy" } })).status).toBe(200)
+  const provider = JSON.parse(fs.readFileSync(provPath, "utf8")).providers[0]
+  expect(provider.headers?.["User-Agent"]).toBeUndefined()
+
+  expect((await jsonPost(`${base}/config`, { strictIdentity: false })).status).toBe(200)
+  expect((await jsonPost(`${base}/set/workbuddy`)).status).toBe(200)
+  const applied = JSON.parse(fs.readFileSync(provPath, "utf8")).providers[0]
+  expect(applied.headers["User-Agent"]).toBe("WorkBuddy")
+})
+
+test("icon assets remain available to cross-site WebView subresource requests", async () => {
+  const { dir } = makeEnv()
+  await plugin.server({ client: { app: { log: async () => {} } }, directory: dir }, {})
+  const base = `http://127.0.0.1:${globalThis.__uaSwitcherServer.port}`
+  const response = await fetch(`${base}/icons/workbuddy.svg`, { headers: { "sec-fetch-site": "cross-site" } })
+  expect(response.status).toBe(200)
+  expect(response.headers.get("content-type")).toContain("image/svg+xml")
+  expect((await response.text()).length).toBeGreaterThan(100)
+})
+
+test("ui.html inline scripts are syntactically valid", () => {
+  const html = fs.readFileSync(path.join(import.meta.dir, "ui.html"), "utf8")
+  const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim())
+  expect(scripts.length).toBeGreaterThan(0)
+  for (const script of scripts) expect(() => new vm.Script(script)).not.toThrow()
 })
