@@ -528,6 +528,7 @@
       transform: translateX(12px);
       background: var(--accent-fg);
     }
+    .switch-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     /* ---- Page layout (1200px centered, matching Magpie views) ---- */
     .container {
@@ -729,6 +730,7 @@
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--line));
     }
     .p-icon svg { width: 100%; height: 100%; max-width: 18px; max-height: 18px; }
+    .p-icon img { width: 100%; height: 100%; max-width: 18px; max-height: 18px; object-fit: contain; }
     .p-icon[data-tile="1"] svg { width: 88%; height: 88%; border-radius: 3px; }
     .p-title-col { min-width: 0; flex: 1 1 auto; }
     .p-name {
@@ -972,6 +974,7 @@
       color: var(--fg-2);
     }
     .mp-field .mp-ic svg { width: 100%; height: 100%; }
+    .mp-field .mp-ic img { width: 100%; height: 100%; object-fit: contain; }
     .mp-field .mp-ic[data-tile="1"] svg { width: 90%; height: 90%; border-radius: 3px; }
     .mp-field .mp-val {
       min-width: 0;
@@ -1204,6 +1207,45 @@
       user-select: none;
     }
     .mp-group:not(:first-child) { margin-top: 2px; }
+    .mp-group-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      min-height: 24px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .mp-group-toggle::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(45deg) translateY(-1px);
+      transition: transform .14s var(--ease);
+    }
+    .mp-group-toggle[aria-expanded="false"]::before { transform: rotate(-45deg); }
+    .mp-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+    .mp-opt[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+    .p-card[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+    .p-card[aria-disabled="true"]:hover { border-color: var(--line); background: var(--card); }
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      width: 1px !important;
+      height: 1px !important;
+      padding: 0 !important;
+      margin: -1px !important;
+      overflow: hidden !important;
+      clip-path: inset(50%) !important;
+      white-space: nowrap !important;
+      border: 0 !important;
+    }
     .mp-opt {
       display: flex;
       align-items: center;
@@ -1225,6 +1267,7 @@
       color: var(--fg-2);
     }
     .mp-opt-ic svg { width: 100%; height: 100%; }
+    .mp-opt-ic img { width: 100%; height: 100%; object-fit: contain; }
     .mp-opt-ic[data-tile="1"] svg { width: 90%; height: 90%; border-radius: 3px; }
     .mp-swatch {
       width: 12px;
@@ -1277,6 +1320,20 @@
       white-space: nowrap;
       color: var(--muted);
       font-size: 11px;
+    }
+    .mp-opt-risk {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      padding: 0 4.5px;
+      border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+      border-radius: 4px;
+      color: var(--amber);
+      font-size: 9.5px;
+      line-height: 14px;
+      white-space: nowrap;
+      cursor: help;
     }
     .mp-opt-fav {
       display: none;
@@ -1660,6 +1717,11 @@
           <svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>
           <input type="search" id="profile-filter" placeholder="筛选身份" autocomplete="off" spellcheck="false">
         </label>
+        <label class="switch-label" for="strict-identity">
+          <input type="checkbox" id="strict-identity" switch role="switch" aria-describedby="strict-identity-hint">
+          <span>仅完整请求头</span>
+        </label>
+        <span id="strict-identity-hint" class="visually-hidden">开启后，只有带配套请求头的身份可以生效。</span>
       </div>
 
       <div id="profile-grid" class="profile-grid">加载中...</div>
@@ -1833,7 +1895,8 @@
       <div id="mp-rail" class="mp-rail" role="group" aria-label="身份分类">
         <div id="mp-rail-thumb" class="mp-rail-thumb" aria-hidden="true"></div>
         <button type="button" class="mp-rail-item on" data-rail="all" data-tip="全部" aria-label="全部身份" aria-pressed="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="2.25" width="4.5" height="4.5" rx="1"/><rect x="9.25" y="2.25" width="4.5" height="4.5" rx="1"/><rect x="2.25" y="9.25" width="4.5" height="4.5" rx="1"/><rect x="9.25" y="9.25" width="4.5" height="4.5" rx="1"/></svg></button>
-        <button type="button" class="mp-rail-item" data-rail="fav" data-tip="收藏" aria-label="收藏身份" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="m8 2.4 1.65 3.35 3.7.54-2.68 2.61.63 3.69L8 10.85 4.7 12.59l.63-3.69L2.65 6.29l3.7-.54Z"/></svg></button>
+      <button type="button" class="mp-rail-item" data-rail="fav" data-tip="收藏" aria-label="收藏身份" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="m8 2.4 1.65 3.35 3.7.54-2.68 2.61.63 3.69L8 10.85 4.7 12.59l.63-3.69L2.65 6.29l3.7-.54Z"/></svg></button>
+      <button type="button" class="mp-rail-item" data-rail="recent" data-tip="最近使用" aria-label="最近使用的身份" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2.4 1.5"/></svg></button>
         <span class="mp-rail-sep" aria-hidden="true"></span>
         <button type="button" class="mp-rail-item" data-rail="full" data-tip="完整请求头" aria-label="完整请求头" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 13 4.2v3.7c0 2.9-2 5-5 6.1-3-1.1-5-3.2-5-6.1V4.2Z"/></svg></button>
         <button type="button" class="mp-rail-item" data-rail="ua" data-tip="仅 UA" aria-label="仅 UA" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l3 3-3 3M8.5 11H13"/></svg></button>
@@ -1892,11 +1955,44 @@
       "mistral-vibe": "<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 24 24\"><path d=\"M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z\" fill=\"gold\"></path><path d=\"M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z\" fill=\"#FFAF00\"></path><path d=\"M3.428 10.258h17.144v3.428H3.428v-3.428z\" fill=\"#FF8205\"></path><path d=\"M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z\" fill=\"#FA500F\"></path><path d=\"M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z\" fill=\"#E10500\"></path></svg>",
       "zed": "<svg aria-hidden=\"true\" focusable=\"false\" fill=\"currentColor\" fill-rule=\"evenodd\" viewBox=\"0 0 96 96\"><path clip-rule=\"evenodd\" d=\"M9 6C7.34315 6 6 7.34315 6 9V75H0V9C0 4.02944 4.02944 0 9 0H89.3787C93.3878 0 95.3955 4.84715 92.5607 7.68198L43.0551 57.1875H57V51H63V58.6875C63 61.1728 60.9853 63.1875 58.5 63.1875H37.0551L26.7426 73.5H73.5V36H79.5V73.5C79.5 76.8137 76.8137 79.5 73.5 79.5H20.7426L10.2426 90H87C88.6569 90 90 88.6569 90 87V21H96V87C96 91.9706 91.9706 96 87 96H6.62132C2.61224 96 0.604504 91.1529 3.43934 88.318L52.7574 39H39V45H33V37.5C33 35.0147 35.0147 33 37.5 33H58.7574L69.2574 22.5H22.5V60H16.5V22.5C16.5 19.1863 19.1863 16.5 22.5 16.5H75.2574L85.7574 6H9Z\"/></svg>",
       "crush": "<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 24 24\"><path d=\"M5 4h5v2h4V4h5v2h2v6h-2v2h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-2H3V6h2V4z\" fill=\"#e855c9\"/><rect x=\"8\" y=\"9\" width=\"2\" height=\"3\" rx=\".4\" fill=\"#1c1c21\"/><rect x=\"14\" y=\"9\" width=\"2\" height=\"3\" rx=\".4\" fill=\"#1c1c21\"/><rect x=\"10.5\" y=\"13\" width=\"3\" height=\"1.5\" rx=\".4\" fill=\"#1c1c21\"/></svg>",
-      "custom": "<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"3\"/><path d=\"M8 10l2.5 2L8 14\"/><line x1=\"12.5\" y1=\"14\" x2=\"16\" y2=\"14\"/></svg>"
+      "custom": "<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"3\"/><path d=\"M8 10l2.5 2L8 14\"/><line x1=\"12.5\" y1=\"14\" x2=\"16\" y2=\"14\"/></svg>",
+      "workbuddy": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/workbuddy.svg\">",
+      "workbuddy-ai": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/workbuddy-ai.svg\">",
+      "codebuddy": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/codebuddy.svg\">",
+      "kimi-code-desktop": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/kimi-code-desktop.png\">",
+      "kettu": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/kettu.svg\">",
+      "hindsight": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/hindsight.png\">",
+      "alma": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/alma.png\">",
+      "atomcode": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/atomcode.png\">",
+      "cindy": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/cindy.png\">",
+      "commandcode": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/commandcode.svg\">",
+      "copilot-app": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/copilot-app.png\">",
+      "hanako": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/hanako.png\">",
+      "hermes": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/hermes.svg\">",
+      "lody": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/lody.png\">",
+      "minimax-code": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/minimax-code.svg\">",
+      "morph": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/morph.svg\">",
+      "muse": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/muse.svg\">",
+      "nanobot": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/nanobot.svg\">",
+      "ocr": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/ocr.svg\">",
+      "orca": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/orca.png\">",
+      "paimon": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/paimon.svg\">",
+      "pi-desktop": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/pi-desktop.png\">",
+      "popagent": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/popagent.png\">",
+      "reasonix": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/reasonix.svg\">",
+      "shelley": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/shelley.svg\">",
+      "stepcode": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/stepcode.svg\">",
+      "tinycast": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/tinycast.svg\">",
+      "wox": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/wox.svg\">",
+      "grok": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/grok.svg\">",
+      "vscode": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/vscode.svg\">",
+      "lobehub": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/lobehub.svg\">",
+      "flowdown": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/flowdown.svg\">",
+      "bob": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/bob.svg\">",
+      "dimcode": "<img aria-hidden=\"true\" focusable=\"false\" alt=\"\" src=\"/icons/dimcode.svg\">",
 };
 
     const TILE_ICONS = new Set(["codex", "gemini-cli"]);
-    const FULL_HEADER_IDS = new Set(["codex", "claude-code", "pi", "zcode", "opencode", "antigravity"]);
 
     const PROFILE_META = {
       "off": {
@@ -2018,7 +2114,41 @@
         wire: "Zed",
         cat: "ua",
         desc: "发送 Zed 编辑器客户端 User-Agent（仅 UA）"
-      }
+      },
+      "workbuddy": { icon: ICONS["workbuddy"], wire: "WorkBuddy", cat: "ua", desc: "发送 WorkBuddy 客户端 User-Agent（仅 UA）" },
+      "workbuddy-ai": { icon: ICONS["workbuddy-ai"], wire: "WorkBuddy AI", cat: "ua", desc: "发送 WorkBuddy AI 客户端 User-Agent（仅 UA）" },
+      "codebuddy": { icon: ICONS["codebuddy"], wire: "CodeBuddy", cat: "ua", desc: "发送 CodeBuddy 客户端 User-Agent（仅 UA）" },
+      "kimi-code-desktop": { icon: ICONS["kimi-code-desktop"], wire: "Kimi Code Desktop", cat: "ua", desc: "发送 Kimi Code Desktop 客户端 User-Agent（仅 UA）" },
+      "kettu": { icon: ICONS["kettu"], wire: "Kettu", cat: "ua", desc: "发送 Kettu 客户端 User-Agent（仅 UA）" },
+      "hindsight": { icon: ICONS["hindsight"], wire: "Hindsight", cat: "ua", desc: "发送 Hindsight 客户端 User-Agent（仅 UA）" },
+      "alma": { icon: ICONS["alma"], wire: "Alma", cat: "ua", desc: "发送 Alma 客户端 User-Agent（仅 UA）" },
+      "atomcode": { icon: ICONS["atomcode"], wire: "AtomCode", cat: "ua", desc: "发送 AtomCode 客户端 User-Agent（仅 UA）" },
+      "cindy": { icon: ICONS["cindy"], wire: "Cindy", cat: "ua", desc: "发送 Cindy 客户端 User-Agent（仅 UA）" },
+      "commandcode": { icon: ICONS["commandcode"], wire: "Command Code", cat: "ua", desc: "发送 Command Code 客户端 User-Agent（仅 UA）" },
+      "copilot-app": { icon: ICONS["copilot-app"], wire: "GitHub Copilot App", cat: "ua", desc: "发送 GitHub Copilot App 客户端 User-Agent（仅 UA）" },
+      "hanako": { icon: ICONS["hanako"], wire: "OpenHanako", cat: "ua", desc: "发送 OpenHanako 客户端 User-Agent（仅 UA）" },
+      "hermes": { icon: ICONS["hermes"], wire: "Hermes Agent", cat: "ua", desc: "发送 Hermes Agent 客户端 User-Agent（仅 UA）" },
+      "lody": { icon: ICONS["lody"], wire: "Lody", cat: "ua", desc: "发送 Lody 客户端 User-Agent（仅 UA）" },
+      "minimax-code": { icon: ICONS["minimax-code"], wire: "MiniMax Code", cat: "ua", desc: "发送 MiniMax Code 客户端 User-Agent（仅 UA）" },
+      "morph": { icon: ICONS["morph"], wire: "Mister Morph", cat: "ua", desc: "发送 Mister Morph 客户端 User-Agent（仅 UA）" },
+      "muse": { icon: ICONS["muse"], wire: "Muse Code", cat: "ua", desc: "发送 Muse Code 客户端 User-Agent（仅 UA）" },
+      "nanobot": { icon: ICONS["nanobot"], wire: "nanobot", cat: "ua", desc: "发送 nanobot 客户端 User-Agent（仅 UA）" },
+      "ocr": { icon: ICONS["ocr"], wire: "Open Code Review", cat: "ua", desc: "发送 Open Code Review 客户端 User-Agent（仅 UA）" },
+      "orca": { icon: ICONS["orca"], wire: "Orca", cat: "ua", desc: "发送 Orca 客户端 User-Agent（仅 UA）" },
+      "paimon": { icon: ICONS["paimon"], wire: "Paimon", cat: "ua", desc: "发送 Paimon 客户端 User-Agent（仅 UA）" },
+      "pi-desktop": { icon: ICONS["pi-desktop"], wire: "PI-Desktop", cat: "ua", desc: "发送 PI-Desktop 客户端 User-Agent（仅 UA）" },
+      "popagent": { icon: ICONS["popagent"], wire: "PopAgent", cat: "ua", desc: "发送 PopAgent 客户端 User-Agent（仅 UA）" },
+      "reasonix": { icon: ICONS["reasonix"], wire: "Reasonix Studio", cat: "ua", desc: "发送 Reasonix Studio 客户端 User-Agent（仅 UA）" },
+      "shelley": { icon: ICONS["shelley"], wire: "Shelley", cat: "ua", desc: "发送 Shelley 客户端 User-Agent（仅 UA）" },
+      "stepcode": { icon: ICONS["stepcode"], wire: "StepCode", cat: "ua", desc: "发送 StepCode 客户端 User-Agent（仅 UA）" },
+      "tinycast": { icon: ICONS["tinycast"], wire: "Tinycast", cat: "ua", desc: "发送 Tinycast 客户端 User-Agent（仅 UA）" },
+      "wox": { icon: ICONS["wox"], wire: "Wox", cat: "ua", desc: "发送 Wox 客户端 User-Agent（仅 UA）" },
+      "grok": { icon: ICONS["grok"], wire: "Grok Build CLI", cat: "ua", desc: "发送 Grok Build CLI 客户端 User-Agent（仅 UA）" },
+      "vscode": { icon: ICONS["vscode"], wire: "VS Code Chat", cat: "ua", desc: "发送 VS Code Chat 客户端 User-Agent（仅 UA）" },
+      "lobehub": { icon: ICONS["lobehub"], wire: "LobeHub", cat: "ua", desc: "发送 LobeHub 客户端 User-Agent（仅 UA）" },
+      "flowdown": { icon: ICONS["flowdown"], wire: "FlowDown", cat: "ua", desc: "发送 FlowDown 客户端 User-Agent（仅 UA）" },
+      "bob": { icon: ICONS["bob"], wire: "Bob", cat: "ua", desc: "发送 Bob 客户端 User-Agent（仅 UA）" },
+      "dimcode": { icon: ICONS["dimcode"], wire: "DimCode", cat: "ua", desc: "发送 DimCode 客户端 User-Agent（仅 UA）" }
     };
 
     const THEME_ICONS = {
@@ -2030,7 +2160,8 @@
     function profileCategoryOf(id) {
       if (id === "off") return "off";
       if (S && S.customProfiles && Object.prototype.hasOwnProperty.call(S.customProfiles, id)) return "custom";
-      if (FULL_HEADER_IDS.has(id)) return "full";
+      const rp = S && S.resolvedProfiles && S.resolvedProfiles[id];
+      if (rp && rp.strength) return rp.strength === "full" ? "full" : "ua";
       return "ua";
     }
 
@@ -2297,8 +2428,10 @@
         const uaPreview = previewUaFor(p.id, verMap);
         const vEntry = versionEntryForProfile(p.id, verMap);
         const isTile = TILE_ICONS.has(p.id);
+        const strength = S.resolvedProfiles && S.resolvedProfiles[p.id] && S.resolvedProfiles[p.id].strength;
+        const disabled = Boolean(S.strictIdentity && strength !== "full");
         return `
-          <div class="p-card ${isActive ? "active" : ""}" data-prof="${esc(p.id)}" role="button" tabindex="0" aria-pressed="${isActive ? "true" : "false"}" aria-label="${esc(p.label)}：${esc(meta.wire)}">
+          <div class="p-card ${isActive ? "active" : ""}" data-prof="${esc(p.id)}" role="button" tabindex="0" aria-pressed="${isActive ? "true" : "false"}" aria-disabled="${disabled ? "true" : "false"}" aria-label="${esc(p.label)}：${esc(meta.wire)}${disabled ? "，严格模式下不可用" : ""}">
             <div>
               <div class="p-card-top">
                 <div class="p-icon-wrap">
@@ -2311,6 +2444,7 @@
                 <div class="p-badges">
                   ${isActive ? '<span class="badge badge-active"><span class="badge-active-dot" aria-hidden="true"></span>生效中</span>' : ""}
                   ${vEntry ? `<span class="p-ver">v${esc(vEntry.inUse)}</span>` : ""}
+                  ${strength === "ua-only" ? '<span class="badge badge-muted" title="只有 User-Agent，没有配套请求头；严格的线路可能识别出来">仅 UA</span>' : ""}
                 </div>
               </div>
               <p class="p-desc">${esc(meta.desc)}</p>
@@ -2326,7 +2460,12 @@
         const choose = async () => {
           const v = card.dataset.prof;
           if (!v || v === S.profile) return;
+          if (card.getAttribute("aria-disabled") === "true") {
+            toast("严格模式已开启：仅完整请求头身份可用", true);
+            return;
+          }
           const prev = S.profile;
+          rememberProfile(v);
           S.profile = v;
           render();
           if (isOfflinePreview) {
@@ -2387,6 +2526,8 @@
       }
       $("#port-label").textContent = "127.0.0.1:" + (S.port || 3456);
       $("#active-pill").textContent = S.profile || "off";
+      const strictEl = $("#strict-identity");
+      if (strictEl) strictEl.checked = S.strictIdentity === true;
       const offNotice = $("#off-notice");
       if (offNotice) offNotice.hidden = S.profile !== "off";
 
@@ -2442,6 +2583,16 @@
     function persistFavProfiles() {
       try { localStorage.setItem("ua-switcher-fav-profiles", JSON.stringify(Array.from(favProfiles))); } catch {}
     }
+    let recentProfiles = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem("ua-switcher-recent-profiles") || "[]");
+      if (Array.isArray(saved)) recentProfiles = saved.filter((x) => typeof x === "string").slice(0, 8);
+    } catch {}
+    function rememberProfile(id) {
+      if (!id || id === "off") return;
+      recentProfiles = [id, ...recentProfiles.filter((x) => x !== id)].slice(0, 8);
+      try { localStorage.setItem("ua-switcher-recent-profiles", JSON.stringify(recentProfiles)); } catch {}
+    }
 
     let activePop = null; // { kind, trigger, select, entries, searchable, rail, opts, selIdx }
     let leavingGhost = null;
@@ -2466,11 +2617,12 @@
       }
       const prof = (S && S.profiles || []).find((o) => o.id === modeVal);
       const meta = PROFILE_META[modeVal];
+      const strength = S && S.resolvedProfiles && S.resolvedProfiles[modeVal] && S.resolvedProfiles[modeVal].strength;
       return {
         icon: (meta && meta.icon) || ICONS.custom,
         tile: TILE_ICONS.has(modeVal),
         label: (prof && prof.label) || modeVal,
-        sub: "锁定"
+        sub: strength === "full" ? "锁定" : "锁定 · 仅 UA"
       };
     }
 
@@ -2491,6 +2643,8 @@
         const item = {
           type: "option",
           cat: profileCategoryOf(o.id),
+          strength: (S && S.resolvedProfiles && S.resolvedProfiles[o.id] && S.resolvedProfiles[o.id].strength) || "ua-only",
+          disabled: Boolean(S.strictIdentity && (S.resolvedProfiles && S.resolvedProfiles[o.id] && S.resolvedProfiles[o.id].strength) !== "full"),
           favorable: true,
           value: o.id,
           icon: meta.icon || ICONS.custom,
@@ -2498,7 +2652,7 @@
           label: o.label || o.id,
           pill: vEntry ? "v" + vEntry.inUse : "",
           note: meta.wire || o.id,
-          search: `${o.id} ${o.label || ""} ${meta.wire || ""} ${meta.desc || ""}`.toLowerCase()
+          search: `${o.id} ${o.label || ""} ${meta.wire || ""} ${meta.desc || ""} ${(S && S.resolvedProfiles && S.resolvedProfiles[o.id] && S.resolvedProfiles[o.id].strength) === "full" ? "完整请求头 full" : "仅 UA ua-only"}`.toLowerCase()
         };
         const cat = item.cat;
         if (cat === "full") full.push(item);
@@ -2532,7 +2686,10 @@
       if (full.length) entries.push({ type: "group", cat: "full", label: "完整请求头" }, ...full);
       if (ua.length) entries.push({ type: "group", cat: "ua", label: "仅 UA" }, ...ua);
       if (custom.length) entries.push({ type: "group", cat: "custom", label: "自定义预设" }, ...custom);
-      return { entries, hasCustom: custom.length > 0 };
+      const byId = new Map([...full, ...ua, ...custom].map((item) => [item.value, item]));
+      const recent = recentProfiles.map((id) => byId.get(id)).filter(Boolean).map((item) => ({ ...item, cat: "recent" }));
+      if (recent.length) entries.unshift({ type: "group", cat: "recent", label: "最近使用" }, ...recent);
+      return { entries, hasCustom: custom.length > 0, hasRecent: recent.length > 0 };
     }
 
     function positionPop(pop, trigger) {
@@ -2582,7 +2739,7 @@
 
     function railCountFor(cat) {
       if (!activePop || !activePop.entries) return 0;
-      const opts = activePop.entries.filter((x) => x.type === "option");
+      const opts = activePop.entries.filter((x) => x.type === "option" && x.cat !== "recent");
       if (cat === "all") return opts.length;
       if (cat === "fav") return opts.filter((x) => x.favorable && favProfiles.has(x.value)).length;
       return opts.filter((x) => x.cat === cat).length;
@@ -2621,15 +2778,16 @@
       const rail = activePop.rail || "all";
       const curVal = activePop.kind === "accent" ? accentMode : activePop.select.value;
       const visible = [];
-      let pendingGroup = null;
+      let currentGroup = null;
 
       for (const entry of activePop.entries) {
         if (entry.type === "group") {
           if (rail === "fav" || (rail !== "all" && entry.cat && entry.cat !== rail)) {
-            pendingGroup = null;
+            currentGroup = null;
             continue;
           }
-          pendingGroup = entry;
+          currentGroup = entry;
+          visible.push(entry);
           continue;
         }
         if (rail === "fav") {
@@ -2638,10 +2796,7 @@
           continue;
         }
         if (q && !entry.search.includes(q)) continue;
-        if (pendingGroup) {
-          visible.push(pendingGroup);
-          pendingGroup = null;
-        }
+        if (currentGroup && activePop.collapsedGroups && activePop.collapsedGroups.has(currentGroup.cat)) continue;
         visible.push(entry);
       }
 
@@ -2649,9 +2804,13 @@
       activePop.opts = opts;
       if (!opts.length) {
         activePop.selIdx = -1;
-        listEl.innerHTML = rail === "fav" && !q
+        const groups = visible.filter((x) => x.type === "group").map((entry) => {
+          const collapsed = Boolean(activePop.collapsedGroups && activePop.collapsedGroups.has(entry.cat));
+          return `<li class="mp-group" role="presentation"><button type="button" class="mp-group-toggle" data-collapse="${esc(entry.cat)}" aria-expanded="${collapsed ? "false" : "true"}">${esc(entry.label)}</button></li>`;
+        }).join("");
+        listEl.innerHTML = groups + (rail === "fav" && !q
           ? '<li class="mp-none">还没有收藏的身份<br>悬停选项点击星标即可加入常用列表</li>'
-          : '<li class="mp-none">没有匹配的选项</li>';
+          : '<li class="mp-none">没有匹配的选项</li>');
         return;
       }
       if (activePop.selIdx < 0 || activePop.selIdx >= opts.length) {
@@ -2661,7 +2820,10 @@
 
       let optIdx = 0;
       listEl.innerHTML = visible.map((entry) => {
-        if (entry.type === "group") return `<li class="mp-group" role="presentation">${esc(entry.label)}</li>`;
+        if (entry.type === "group") {
+          const collapsed = Boolean(activePop.collapsedGroups && activePop.collapsedGroups.has(entry.cat));
+          return `<li class="mp-group" role="presentation"><button type="button" class="mp-group-toggle" data-collapse="${esc(entry.cat)}" aria-expanded="${collapsed ? "false" : "true"}">${esc(entry.label)}</button></li>`;
+        }
         const idx = optIdx++;
         const isCur = entry.value === curVal;
         const isSel = idx === activePop.selIdx;
@@ -2673,12 +2835,13 @@
           ? `<button type="button" class="mp-opt-fav ${isFav ? "on" : ""}" data-fav="${esc(entry.value)}" tabindex="-1" aria-label="${isFav ? "取消收藏" : "收藏"} ${esc(entry.label)}" title="${isFav ? "取消收藏" : "加入收藏"}">${POP_ICONS.star}</button>`
           : "";
         return `
-          <li class="mp-opt ${isCur ? "cur" : ""} ${isSel ? "sel" : ""}" role="option" aria-selected="${isCur ? "true" : "false"}" data-idx="${idx}" data-val="${esc(entry.value)}">
+          <li class="mp-opt ${isCur ? "cur" : ""} ${isSel ? "sel" : ""}" role="option" aria-selected="${isCur ? "true" : "false"}" aria-disabled="${entry.disabled ? "true" : "false"}" data-idx="${idx}" data-val="${esc(entry.value)}">
             ${leadHtml}
             <span class="mp-opt-words">
               <span class="mp-opt-v">${esc(entry.label)}</span>
               ${entry.pill ? `<span class="mp-opt-pill mono">${esc(entry.pill)}</span>` : ""}
               ${entry.note ? `<span class="mp-opt-n">${esc(entry.note)}</span>` : ""}
+              ${entry.strength === "ua-only" ? `<span class="mp-opt-risk" title="只有 User-Agent，没有该客户端的配套请求头；严格的线路可能识别出来">仅 UA</span>` : ""}
             </span>
             ${favHtml}
             ${POP_ICONS.check}
@@ -2732,6 +2895,11 @@
     function commitPopValue(val) {
       if (!activePop) return;
       const { select, trigger, kind } = activePop;
+      const picked = activePop.entries.find((entry) => entry.type === "option" && entry.value === val);
+      if (picked && picked.disabled) {
+        toast("严格模式已开启：仅完整请求头身份可用", true);
+        return;
+      }
       if (kind === "accent") {
         setAccent(val);
         closePop(true);
@@ -2740,6 +2908,7 @@
       const changed = select.value !== val;
       select.value = val;
       if (kind === "route") {
+        if (val !== "__global__" && val !== "__exclude__") rememberProfile(val);
         const meta = routeDisplayMeta(val);
         trigger.innerHTML = `<span class="mp-ic" ${meta.tile ? 'data-tile="1"' : ""}>${meta.icon}</span><span class="mp-val">${esc(meta.label)}</span><span class="mp-sub">${esc(meta.sub)}</span>${POP_ICONS.chev}`;
       } else if (kind === "proto") {
@@ -2767,10 +2936,12 @@
       const searchable = kind === "route";
       let entries;
       let hasCustom = false;
+      let hasRecent = false;
       if (kind === "route") {
         const built = buildRoutePickerEntries();
         entries = built.entries;
         hasCustom = built.hasCustom;
+        hasRecent = built.hasRecent;
       } else if (kind === "accent") {
         entries = ACCENT_PRESETS.map((o) => ({
           type: "option",
@@ -2795,7 +2966,7 @@
         }));
       }
 
-      activePop = { kind, trigger, select, entries, searchable, rail: "all", opts: [], selIdx: -1 };
+      activePop = { kind, trigger, select, entries, searchable, rail: "all", opts: [], selIdx: -1, collapsedGroups: new Set() };
       const pop = $("#mp-pop");
       pop.classList.toggle("compact", kind === "proto");
       pop.classList.toggle("narrow", kind === "accent");
@@ -2805,6 +2976,8 @@
         railEl.hidden = !searchable;
         const customBtn = railEl.querySelector('[data-rail="custom"]');
         if (customBtn) customBtn.hidden = !hasCustom;
+        const recentBtn = railEl.querySelector('[data-rail="recent"]');
+        if (recentBtn) recentBtn.hidden = !hasRecent;
         railEl.querySelectorAll(".mp-rail-item").forEach((b) => {
           const on = b.dataset.rail === "all";
           b.classList.toggle("on", on);
@@ -3217,6 +3390,31 @@
       renderProfileGrid();
     });
     $("#profile-filter").addEventListener("input", () => renderProfileGrid());
+    $("#strict-identity").addEventListener("change", async (e) => {
+      if (!S) return;
+      const enabled = e.target.checked;
+      const previous = S.strictIdentity === true;
+      S.strictIdentity = enabled;
+      render();
+      if (isOfflinePreview) {
+        toast("预览模式：严格模式开关仅停留在前端");
+        return;
+      }
+      try {
+        const r = await api("/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ strictIdentity: enabled })
+        });
+        if (!r.ok) throw new Error((await r.json()).error || "保存失败");
+        toast(enabled ? "严格模式已开启：仅完整请求头身份可用" : "严格模式已关闭");
+        await load(true, true);
+      } catch (err) {
+        S.strictIdentity = previous;
+        render();
+        toast(err.message || "保存失败，已回滚", true);
+      }
+    });
     $("#prov-filter").addEventListener("input", () => renderProviderTable());
     $("#ver-scroll-wrap").addEventListener("scroll", updateVersionScrollHint, { passive: true });
     window.addEventListener("resize", updateVersionScrollHint, { passive: true });
@@ -3363,6 +3561,16 @@
     });
 
     $("#mp-list").addEventListener("click", (e) => {
+      if (!activePop) return;
+      const groupToggle = e.target && e.target.closest ? e.target.closest(".mp-group-toggle") : null;
+      if (groupToggle) {
+        e.stopPropagation();
+        const cat = groupToggle.dataset.collapse;
+        if (activePop.collapsedGroups.has(cat)) activePop.collapsedGroups.delete(cat);
+        else activePop.collapsedGroups.add(cat);
+        renderPopList();
+        return;
+      }
       const favBtn = e.target && e.target.closest ? e.target.closest(".mp-opt-fav") : null;
       if (favBtn && activePop) {
         e.stopPropagation();
@@ -3375,6 +3583,10 @@
       }
       const row = e.target && e.target.closest ? e.target.closest(".mp-opt") : null;
       if (!row || !activePop) return;
+      if (row.getAttribute("aria-disabled") === "true") {
+        toast("严格模式已开启：仅完整请求头身份可用", true);
+        return;
+      }
       commitPopValue(row.dataset.val);
     });
 
