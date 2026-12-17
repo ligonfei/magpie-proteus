@@ -23,7 +23,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { randomBytes } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { DEFAULT_VERSIONS, CODEX_SESSION_ID, OPENCODE_SESSION_ID, builtinProfiles } from "./profiles.mjs"
 import { createClientShapeReader, applyCapturedClientShapes } from "./client-shapes.mjs"
@@ -190,6 +190,10 @@ function normalize(raw) {
         if (Array.isArray(value?.fields)) {
           const fields = value.fields.filter((f) => f === "responses" || f === "chat")
           if (fields.length) bridge.fields = [...new Set(fields)]
+        }
+        if (value && typeof value === "object" && typeof value.tlsProfile === "string") {
+          const tp = value.tlsProfile.trim().toLowerCase()
+          if (UTLS_PROFILES.has(tp)) bridge.tlsProfile = tp
         }
         bridges[id] = bridge
       } catch {}
@@ -850,6 +854,8 @@ function cleanPins(v) {
   return out
 }
 
+const UTLS_PROFILES = new Set(["chrome", "chrome-120", "chrome-133", "firefox", "firefox-120", "safari", "ios", "android", "edge", "randomized", "golang"])
+
 function cleanStreamBridges(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("streamBridges 必须是对象")
   const out = {}
@@ -870,6 +876,11 @@ function cleanStreamBridges(v) {
     if (Array.isArray(val?.fields)) {
       const fields = val.fields.filter((f) => f === "responses" || f === "chat")
       if (fields.length) bridge.fields = [...new Set(fields)]
+    }
+    if (val && typeof val === "object" && val.tlsProfile != null) {
+      const tp = String(val.tlsProfile).trim().toLowerCase()
+      if (!UTLS_PROFILES.has(tp)) throw new Error(`streamBridges.${id}.tlsProfile 未知：${JSON.stringify(val.tlsProfile)}`)
+      if (tp) bridge.tlsProfile = tp
     }
     out[id] = bridge
   }
@@ -1001,6 +1012,7 @@ function state() {
     excludeProviders: cfg.excludeProviders,
     providerOverrides: cfg.providerOverrides,
     streamBridges: cfg.streamBridges,
+    utls: { available: fs.existsSync(utlsBridgeExePath()), running: Boolean(utlsPort), profiles: [...UTLS_PROFILES] },
     overwriteUserHeaders: cfg.overwriteUserHeaders === true,
     strictIdentity: cfg.strictIdentity === true,
     skippedUserHeaders: { ...skippedUserHeaders },
@@ -1236,6 +1248,82 @@ function bridgeTarget(upstream, restPath, search) {
   return `${base.origin}${basePath}${p}${search || ""}`
 }
 
+let utlsProc = null
+let utlsPort = 0
+let utlsStarting = null
+
+function utlsBridgeExePath() {
+  return path.join(PLUGIN_DIR, "bin", process.platform === "win32" ? "utls-bridge.exe" : "utls-bridge")
+}
+
+// Start the uTLS helper lazily, on the first bridge that names a tlsProfile.
+// It binds a random localhost port and prints UTLS_LISTEN_PORT=<port>.
+function ensureUtlsForwarder() {
+  if (utlsPort) return Promise.resolve(utlsPort)
+  if (utlsStarting) return utlsStarting
+  const exe = utlsBridgeExePath()
+  const p = new Promise((resolve) => {
+    if (!fs.existsSync(exe)) {
+      note(`utls bridge binary missing: ${exe}`, "warn")
+      resolve(0)
+      return
+    }
+    let proc
+    try {
+      proc = spawn(exe, ["-listen", "127.0.0.1:0"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+    } catch (e) {
+      note(`utls bridge spawn failed: ${e?.message ?? e}`, "error")
+      resolve(0)
+      return
+    }
+    utlsProc = proc
+    let buf = ""
+    let done = false
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      try { proc.kill() } catch {}
+      note("utls bridge did not report a port", "warn")
+      resolve(0)
+    }, 15000)
+    proc.stdout.on("data", (d) => {
+      buf += String(d)
+      const m = /UTLS_LISTEN_PORT=(\d+)/.exec(buf)
+      if (m && !done) {
+        done = true
+        clearTimeout(timer)
+        utlsPort = Number(m[1])
+        note(`utls bridge ready on 127.0.0.1:${utlsPort}`, "info")
+        resolve(utlsPort)
+      }
+    })
+    proc.on("exit", () => {
+      utlsProc = null
+      utlsPort = 0
+      utlsStarting = null
+    })
+    proc.on("error", (e) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      note(`utls bridge error: ${e?.message ?? e}`, "error")
+      resolve(0)
+    })
+  })
+  utlsStarting = p
+  p.then((port) => { if (!port) utlsStarting = null })
+  return p
+}
+
+function stopUtlsForwarder() {
+  if (utlsProc) {
+    try { utlsProc.kill() } catch {}
+  }
+  utlsProc = null
+  utlsPort = 0
+  utlsStarting = null
+}
+
 async function handleBridge(req, url, providerId, restPath) {
   const cfg = loadCfg()
   const spec = cfg.streamBridges && Object.hasOwn(cfg.streamBridges, providerId) ? cfg.streamBridges[providerId] : null
@@ -1278,7 +1366,14 @@ async function handleBridge(req, url, providerId, restPath) {
   }
   let upstreamRes
   try {
-    upstreamRes = await fetch(target, { method: "POST", headers, body: bodyBuf && bodyBuf.length ? bodyBuf : undefined })
+    if (spec.tlsProfile) {
+      const utlsPortNow = await ensureUtlsForwarder()
+      if (!utlsPortNow) return json({ error: { type: "bridge_utls_unavailable", message: "uTLS forwarder is not available" } }, 502)
+      const forwarded = `http://127.0.0.1:${utlsPortNow}/forward?url=${encodeURIComponent(target)}&profile=${encodeURIComponent(spec.tlsProfile)}`
+      upstreamRes = await fetch(forwarded, { method: "POST", headers, body: bodyBuf && bodyBuf.length ? bodyBuf : undefined })
+    } else {
+      upstreamRes = await fetch(target, { method: "POST", headers, body: bodyBuf && bodyBuf.length ? bodyBuf : undefined })
+    }
   } catch (e) {
     note(`stream bridge ${providerId} upstream error: ${e?.message ?? e}`, "error", false)
     return json({ error: { type: "bridge_upstream_error", message: e?.message || String(e) } }, 502)
@@ -1491,6 +1586,7 @@ function detachLifecycleHooks() {
 function stop({ restore = false } = {}) {
   clearBindRetries()
   detachLifecycleHooks()
+  try { stopUtlsForwarder() } catch {}
   const wasOwner = Boolean(server && typeof server === "object")
   if (wasOwner) {
     try {
