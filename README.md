@@ -2,7 +2,7 @@
 
 Proteus 是一个给 [Magpie](https://github.com/yetone/magpie) 用的插件，用来切换 Magpie 发往上游时的客户端身份。它改的是 `User-Agent` 和配套的请求头，不改请求正文，也不碰 Agent 发给 Magpie 的请求。
 
-这不是 Magpie 官方插件。当前版本 `0.3.0` 在 Windows、Magpie 0.1.6632 上测试过。
+这不是 Magpie 官方插件。当前版本 `0.4.0` 在 Windows、Magpie 0.1.6632 上测试过。
 
 ## 它能做什么
 
@@ -94,6 +94,22 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3456/config' -ContentType 
 
 切回“关闭”或正常停用插件时，插件会按记录把原地址还原。插件异常退出时不一定来得及还原，可以先检查 Provider 的地址设置。
 
+### uTLS ClientHello 指纹（`tlsProfile`）
+
+`streamBridges` 的条目可以加 `tlsProfile`：桥接会交给插件自带的 `bin/utls-bridge.exe` 转发，TLS ClientHello（JA3/JA4）改用该客户端的指纹，而不是 Bun 的默认 TLS。
+
+```json
+{
+  "streamBridges": {
+    "my-relay": { "upstream": "https://relay.example.com/v1", "tlsProfile": "chrome" }
+  }
+}
+```
+
+可选：`chrome`、`chrome-120`、`chrome-133`、`firefox`、`firefox-120`、`safari`、`ios`、`android`、`edge`、`randomized`、`golang`。没有 `tlsProfile` 的桥接保持原来的 Bun fetch 转发。helper 在第一次用到时由插件自动拉起，绑定 127.0.0.1 的随机端口，插件停时关闭。源码在 `utls-bridge/`，重编：`cd utls-bridge && go build -o ../bin/utls-bridge.exe .`。
+
+限制：只改 TLS 层（ClientHello/ALPN），HTTP/2 的 SETTINGS/帧序仍是 Go 的默认指纹；出口 IP、请求体与节奏也不改。
+
 ## 自定义档案
 
 在页面的“自定义预设”里新建，或者直接调用配置接口：
@@ -182,7 +198,7 @@ Invoke-RestMethod 'http://127.0.0.1:3456/state' | ConvertTo-Json -Depth 6
 bun test harness-chameleon.test.mjs
 ```
 
-当前版本有 12 个测试用例、149 个断言，覆盖档案切换、请求头保留和还原、自定义档案、内置流式桥接、端口选项、安全校验、页面加载、未知版本号省略、严格模式、图标静态资源和页面脚本语法。全部通过。测试中模拟的是上游行为，不代表每个中转的实际风控规则。
+当前版本有 13 个测试用例、154 个断言，覆盖档案切换、请求头保留和还原、自定义档案、内置流式桥接、uTLS tlsProfile 校验、端口选项、安全校验、页面加载、未知版本号省略、严格模式、图标静态资源和页面脚本语法。全部通过。测试中模拟的是上游行为，不代表每个中转的实际风控规则。
 
 ## 已知限制
 
