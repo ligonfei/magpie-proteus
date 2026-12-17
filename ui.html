@@ -3108,6 +3108,7 @@
         const modeVal = isExcluded ? "__exclude__" : (override || "__global__");
         const skippedKeys = (S.skippedUserHeaders && S.skippedUserHeaders[p.id]) || null;
         const hasBridge = Boolean(S.streamBridges && Object.prototype.hasOwnProperty.call(S.streamBridges, p.id));
+        const bridgeTls = hasBridge && S.streamBridges[p.id] && S.streamBridges[p.id].tlsProfile ? S.streamBridges[p.id].tlsProfile : "";
         return `
           <tr>
             <td>
@@ -3118,6 +3119,7 @@
               <div class="prov-tags">
                 <span class="badge badge-muted">${esc(p.wire || "other")}</span>
                 ${hasBridge ? '<span class="badge badge-bridge" title="已启用内置非流式转流式桥接">流式桥接</span>' : ""}
+                ${bridgeTls ? `<span class="badge badge-bridge" title="uTLS ClientHello：${esc(bridgeTls)}">uTLS ${esc(bridgeTls)}</span>` : ""}
               </div>
               ${skippedKeys ? `<div class="prov-note" title="检测到用户自定义 ${esc(skippedKeys.join(', '))}，全局切换已保留原值；如需覆盖请右侧单独锁定档案">保留用户自定义头</div>` : ""}
             </td>
