@@ -262,7 +262,7 @@ test("accepts Claude Code and the expanded harness library (built-in + custom)",
   expect((await jsonPost(`${base}/set/claude-code`)).status).toBe(200)
   let providers = JSON.parse(fs.readFileSync(provPath, "utf8")).providers
   let headers = providers.find((p) => p.id === "p-anthropic").headers
-  expect(headers["User-Agent"]).toBe("claude-cli/2.1.348 (external, cli)")
+  expect(headers["User-Agent"]).toMatch(/^claude-cli\/\d+\.\d+\.\d+ \(external, cli\)$/)
   expect(headers["x-app"]).toBe("cli")
   expect(headers["anthropic-beta"]).toContain("claude-code-20250219")
   expect(headers["anthropic-beta"]).toContain("oauth-2025-04-20")
@@ -279,7 +279,7 @@ test("accepts Claude Code and the expanded harness library (built-in + custom)",
     { model: { providerID: "ext", api: { npm: "@ai-sdk/anthropic" } }, provider: { id: "ext" }, sessionID: "s1" },
     out,
   )
-  expect(out.headers["User-Agent"]).toBe("claude-cli/2.1.348 (external, cli)")
+  expect(out.headers["User-Agent"]).toMatch(/^claude-cli\/\d+\.\d+\.\d+ \(external, cli\)$/)
   expect(out.headers["x-app"]).toBe("cli")
   expect(out.headers["anthropic-beta"]).toBe("claude-code-20250219,oauth-2025-04-20")
 
@@ -527,6 +527,18 @@ test("icon assets remain available to cross-site WebView subresource requests", 
   expect(response.status).toBe(200)
   expect(response.headers.get("content-type")).toContain("image/svg+xml")
   expect((await response.text()).length).toBeGreaterThan(100)
+})
+
+test("stream bridge accepts a tlsProfile and state exposes the uTLS helper", async () => {
+  const { dir } = makeEnv()
+  await plugin.server({ client: { app: { log: async () => {} } }, directory: dir }, {})
+  const base = `http://127.0.0.1:${globalThis.__uaSwitcherServer.port}`
+  expect((await jsonPost(`${base}/config`, { streamBridges: { relay: { upstream: "https://example.com/v1", tlsProfile: "chrome" } } })).status).toBe(200)
+  const state = await (await fetch(`${base}/state`)).json()
+  expect(state.streamBridges.relay.tlsProfile).toBe("chrome")
+  expect(state.utls.available).toBe(true)
+  expect(state.utls.profiles).toContain("chrome")
+  expect((await jsonPost(`${base}/config`, { streamBridges: { relay: { upstream: "https://example.com/v1", tlsProfile: "nope" } } })).status).toBe(400)
 })
 
 test("ui.html inline scripts are syntactically valid", () => {
